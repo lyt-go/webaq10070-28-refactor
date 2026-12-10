@@ -1,10 +1,19 @@
 import { MODULE_BY_KEY } from '@/data/modules'
 import { allRows, listRows, resetRows, saveRows } from '@/data/local-store'
 import type { ActionResult, EntryRow, ModuleMeta, OverviewResult, PageResult } from '@/data/types'
-import { domainFor } from '@/domain'
+import { loadDomain, type RegistrationDomain } from '@/domain'
 
 // 会写进数据的「往回走」动作：命中就把这条记录标成异常态，看板上能一眼看出来。
 const NEGATIVE_ACTIONS = ['撤回', '撤销', '作废', '拒绝', '驳回', '停用', '忽略', '下线', '回滚']
+
+// 取出指定入口自己的登记校验；校验代码暂时加载不到时返回 null，由调用方提示稍后重试
+async function registrationDomain(key: string): Promise<RegistrationDomain | null> {
+  try {
+    return await loadDomain(key)
+  } catch {
+    return null
+  }
+}
 
 export function moduleMeta(key: string): ModuleMeta {
   const meta = MODULE_BY_KEY.get(key)
@@ -29,9 +38,15 @@ export function listEntries(key: string, filters: Record<string, string> = {}): 
   return { items: matched, total: matched.length, page: 1, size: matched.length }
 }
 
-export function createEntry(key: string, values: Record<string, string>): ActionResult {
+export async function createEntry(key: string, values: Record<string, string>): Promise<ActionResult> {
   const meta = moduleMeta(key)
-  const missing = domainFor(key).validate(values)
+  // 提交瞬间快照录入内容：等待校验期间表单再被改动、或编辑切去别的入口，都不影响本次登记
+  const submitted = { ...values }
+  const domain = await registrationDomain(key)
+  if (!domain) {
+    return { ok: false, message: '登记校验暂不可用，请稍后重试' }
+  }
+  const missing = domain.validate(submitted)
   if (missing.length) {
     return { ok: false, message: `缺少必填字段：${missing.join('、')}` }
   }
@@ -39,7 +54,7 @@ export function createEntry(key: string, values: Record<string, string>): Action
   const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
   const entry: EntryRow = {
     id,
-    ...Object.fromEntries(meta.fields.map((field) => [field, values[field]?.trim() ?? ''])),
+    ...Object.fromEntries(meta.fields.map((field) => [field, submitted[field]?.trim() ?? ''])),
     status: meta.statuses[0],
     pending: true,
     abnormal: false,
@@ -48,9 +63,13 @@ export function createEntry(key: string, values: Record<string, string>): Action
   return { ok: true, message: `${meta.entity}已登记` }
 }
 
-export function runAction(key: string, id: number, action: string): ActionResult {
+export async function runAction(key: string, id: number, action: string): Promise<ActionResult> {
   const meta = moduleMeta(key)
-  const target = domainFor(key).actionTarget(action)
+  const domain = await registrationDomain(key)
+  if (!domain) {
+    return { ok: false, message: '操作校验暂不可用，请稍后重试' }
+  }
+  const target = domain.actionTarget(action)
   if (!target) {
     return { ok: false, message: `${meta.entity}没有登记「${action}」这个动作` }
   }
@@ -163,14 +182,14 @@ export function importFromJSON(jsonString: string, overwrite = false): ImportRes
   return { ok: true, message: `导入成功${imported}条，跳过${skipped}条`, imported, skipped }
 }
 // ===== 批量操作 =====
-export function batchConfirm(key: string): { processed: number; failed: number; errors: string[] } {
+export async function batchConfirm(key: string): Promise<{ processed: number; failed: number; errors: string[] }> {
   const rows = listRows(key).filter(r => r.status === '待确认'); let p = 0, f = 0; const errors: string[] = []
-  for (const row of rows) { const r = runAction(key, Number(row.id), '提交确认'); r.ok ? p++ : (f++, errors.push(`ID ${row.id}: ${r.message}`)) }
+  for (const row of rows) { const r = await runAction(key, Number(row.id), '提交确认'); r.ok ? p++ : (f++, errors.push(`ID ${row.id}: ${r.message}`)) }
   return { processed: p, failed: f, errors }
 }
-export function batchRollback(key: string): { processed: number; failed: number; errors: string[] } {
+export async function batchRollback(key: string): Promise<{ processed: number; failed: number; errors: string[] }> {
   const rows = listRows(key).filter(r => r.status === '已确认'); let p = 0, f = 0; const errors: string[] = []
-  for (const row of rows) { const r = runAction(key, Number(row.id), '撤回记录'); r.ok ? p++ : (f++, errors.push(`ID ${row.id}: ${r.message}`)) }
+  for (const row of rows) { const r = await runAction(key, Number(row.id), '撤回记录'); r.ok ? p++ : (f++, errors.push(`ID ${row.id}: ${r.message}`)) }
   return { processed: p, failed: f, errors }
 }
 export function cleanDrafts(key: string): { removed: number } {
@@ -191,8 +210,8 @@ export function generateCrossModuleReport(): CrossModuleReport {
   return { moduleStats: ms, totalEntries: te, totalConfirmed: tc, totalPending: tp, totalAbnormal: ta, overallHealth: oh }
 }
 // ===== 跨模块安全关联操作 =====
-export function confirmDepAndCheckVuln(depId: number): ActionResult {
-  const r = runAction('dep', depId, '确认清单'); if (!r.ok) return r
+export async function confirmDepAndCheckVuln(depId: number): Promise<ActionResult> {
+  const r = await runAction('dep', depId, '确认清单'); if (!r.ok) return r
   const depRows = listRows('dep'); const d = depRows.find(dr => Number(dr.id) === depId)
   if (!d) return { ok: true, message: '依赖清单已确认' }
   const pkg = String(d['包名'] ?? ''); const vulnRows = listRows('vuln')

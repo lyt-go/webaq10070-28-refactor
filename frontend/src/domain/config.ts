@@ -1,4 +1,5 @@
 import type { EntryRow } from '@/data/types'
+import { choiceRule, draftMarkerRule, patternRule, runRegistrationValidation, type FormatRule } from './registration'
 
 export const MODULE = 'config'
 export const ENTITY = '构建配置'
@@ -12,17 +13,16 @@ export const ACTION_RULES: Record<string, string> = {"确认配置": "已确认"
 const VALID_ENVS = ['开发环境', '测试环境', '预发环境', '生产环境', '全环境']
 const KEY_RE = /^[A-Z][A-Z0-9_]{1,100}$/
 
+const REGISTRATION_RULES: FormatRule[] = [
+  patternRule('配置键', KEY_RE, '配置键需大写开头，仅字母数字下划线'),
+  { field: '配置键', message: '配置键长度不足', test: (text) => text.length >= 3 },
+  { field: '配置值', message: '配置值不能为空', test: (text) => text.length >= 1 },
+  choiceRule('生效环境', VALID_ENVS, `生效环境必须为：${VALID_ENVS.join('、')}`),
+  draftMarkerRule('CNFG'),
+]
+
 export function validate(values: Record<string, string>): string[] {
-  const errors: string[] = []
-  for (const f of REQUIRED_FIELDS) { if (!values[f]?.trim()) errors.push(f) }
-  if (values['配置键']?.trim()) {
-    if (!KEY_RE.test(values['配置键'].trim())) errors.push('配置键需大写开头，仅字母数字下划线')
-    if (values['配置键'].trim().length < 3) errors.push('配置键长度不足')
-  }
-  if (values['配置值']?.trim() && values['配置值'].trim().length < 1) errors.push('配置值不能为空')
-  if (values['生效环境']?.trim() && !VALID_ENVS.includes(values['生效环境'].trim())) errors.push(`生效环境必须为：${VALID_ENVS.join('、')}`)
-  if (values['稿件标识']?.trim() && !/^CNFG-\d{4}$/.test(values['稿件标识'].trim())) errors.push('稿件标识格式需为 CNFG-XXXX')
-  return errors
+  return runRegistrationValidation(values, REQUIRED_FIELDS, REGISTRATION_RULES)
 }
 
 export function actionTarget(action: string): string | undefined { return ACTION_RULES[action] }

@@ -1,4 +1,5 @@
 import type { EntryRow } from '@/data/types'
+import { draftMarkerRule, patternRule, runRegistrationValidation, type FormatRule } from './registration'
 
 export const MODULE = 'artifact'
 export const ENTITY = '构建产物'
@@ -14,15 +15,16 @@ const SEMVER_RE = /^\d+\.\d+\.\d+(-\w+)?$/
 const SIGNATURE_RE = /^[a-fA-F0-9]{64}$/
 const VALID_FILE_TYPES: Record<string, string> = { 'js': 'JavaScript', 'css': 'CSS样式', 'html': 'HTML入口', 'map': 'SourceMap', 'json': '配置文件', 'svg': '矢量图像', 'png': '位图图像', 'jpg': '位图图像', 'woff': '字体文件', 'woff2': '字体文件' }
 
+const REGISTRATION_RULES: FormatRule[] = [
+  patternRule('产物路径', PATH_RE, '产物路径需以 /dist/ 开头，以 .js/.css/.html/.map/.json 等结尾'),
+  patternRule('编译版本', SEMVER_RE, '编译版本需符合 semver 格式，如 3.2.0'),
+  patternRule('签名摘要', SIGNATURE_RE, '签名摘要需为64位十六进制字符串'),
+  draftMarkerRule('ARTF'),
+  patternRule('登记日期', /^\d{4}-\d{2}-\d{2}$/, '登记日期需符合 YYYY-MM-DD 格式'),
+]
+
 export function validate(values: Record<string, string>): string[] {
-  const errors: string[] = []
-  for (const field of REQUIRED_FIELDS) { if (!values[field]?.trim()) errors.push(field) }
-  if (values['产物路径']?.trim() && !PATH_RE.test(values['产物路径'].trim())) errors.push('产物路径需以 /dist/ 开头，以 .js/.css/.html/.map/.json 等结尾')
-  if (values['编译版本']?.trim() && !SEMVER_RE.test(values['编译版本'].trim())) errors.push('编译版本需符合 semver 格式，如 3.2.0')
-  if (values['签名摘要']?.trim() && !SIGNATURE_RE.test(values['签名摘要'].trim())) errors.push('签名摘要需为64位十六进制字符串')
-  if (values['稿件标识']?.trim() && !/^ARTF-\d{4}$/.test(values['稿件标识'].trim())) errors.push('稿件标识格式需为 ARTF-XXXX')
-  if (values['登记日期']?.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(values['登记日期'].trim())) errors.push('登记日期需符合 YYYY-MM-DD 格式')
-  return errors
+  return runRegistrationValidation(values, REQUIRED_FIELDS, REGISTRATION_RULES)
 }
 
 export function actionTarget(action: string): string | undefined { return ACTION_RULES[action] }

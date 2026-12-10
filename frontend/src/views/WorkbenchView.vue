@@ -215,7 +215,7 @@ function exportJSON() {
 async function batchConfirmAll() {
   errorMessage.value = ''
   try {
-    const result = batchConfirm(meta.key)
+    const result = await batchConfirm(meta.key)
     errorMessage.value = result.errors.length ? `批量确认：成功${result.processed}条，失败${result.failed}条` : `批量确认完成：处理${result.processed}条`
     await reload()
   } catch (error) { errorMessage.value = error instanceof Error ? error.message : '批量确认失败' }
@@ -224,7 +224,7 @@ async function batchConfirmAll() {
 async function batchRollbackAll() {
   errorMessage.value = ''
   try {
-    const result = batchRollback(meta.key)
+    const result = await batchRollback(meta.key)
     errorMessage.value = result.errors.length ? `批量撤回：成功${result.processed}条，失败${result.failed}条` : `批量撤回完成：处理${result.processed}条`
     await reload()
   } catch (error) { errorMessage.value = error instanceof Error ? error.message : '批量撤回失败' }
@@ -239,8 +239,10 @@ function openCreate() {
 async function submitCreate() {
   creating.value = true
   errorMessage.value = ''
+  // 提交瞬间快照本次录入：等待校验期间再改动表单或切换入口，都不影响这次提交
+  const submitted = { ...createValues.value }
   try {
-    const result = await createEntry(meta.key, createValues.value)
+    const result = await createEntry(meta.key, submitted)
     if (!result.ok) throw new Error(result.message)
     showCreate.value = false
     await reload()
